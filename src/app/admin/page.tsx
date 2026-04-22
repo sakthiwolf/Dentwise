@@ -11,6 +11,8 @@ async function AdminPage() {
   const adminEmail = process.env.ADMIN_EMAIL;
   const userEmail = user.emailAddresses[0]?.emailAddress;
 
+  console.log("Admin check - adminEmail:", adminEmail, "userEmail:", userEmail, "match:", userEmail === adminEmail);
+
   // user is not the admin
   if (!adminEmail || userEmail !== adminEmail) redirect("/dashboard");
 

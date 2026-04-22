@@ -3,6 +3,9 @@
 import { auth } from "@clerk/nextjs/server";
 import { prisma } from "../prisma";
 import { AppointmentStatus } from "@prisma/client";
+import { APPOINTMENT_TYPES } from "../utils";
+import AppointmentConfirmationEmail from "@/components/emails/AppointmentConfirmationEmail";
+import resend from "@/lib/resend";
 
 function transformAppointment(appointment: any) {
   return {
@@ -13,6 +16,51 @@ function transformAppointment(appointment: any) {
     doctorImageUrl: appointment.doctor.imageUrl || "",
     date: appointment.date.toISOString().split("T")[0],
   };
+}
+
+async function sendAppointmentConfirmationEmail({
+  userEmail,
+  doctorName,
+  appointmentDate,
+  appointmentTime,
+  appointmentType,
+  duration,
+  price,
+}: {
+  userEmail: string;
+  doctorName: string;
+  appointmentDate: string;
+  appointmentTime: string;
+  appointmentType?: string;
+  duration?: string;
+  price?: string;
+}) {
+  try {
+    const appointmentTypeInfo =
+      APPOINTMENT_TYPES.find((type) => type.name === appointmentType) ?? APPOINTMENT_TYPES[0];
+
+    const { data, error } = await resend.emails.send({
+      from: "DentWise <no-reply@resend.dev>",
+      to: [userEmail],
+      subject: "Appointment Confirmation - DentWise",
+      react: AppointmentConfirmationEmail({
+        doctorName,
+        appointmentDate,
+        appointmentTime,
+        appointmentType: appointmentTypeInfo.name,
+        duration: duration ?? appointmentTypeInfo.duration,
+        price: price ?? appointmentTypeInfo.price,
+      }),
+    });
+
+    if (error || !data?.id) {
+      throw new Error("Resend did not return an email id");
+    }
+
+    console.log("Appointment confirmation email sent:", data.id);
+  } catch (error) {
+    console.error("Failed to send appointment confirmation email:", error);
+  }
 }
 
 export async function getAppointments() {
@@ -133,13 +181,30 @@ export async function bookAppointment(input: BookAppointmentInput) {
     }
 
     const user = await prisma.user.findUnique({ where: { clerkId: userId } });
-    if (!user) throw new Error("User not found. Please ensure your account is properly set up.");
+    if (!user) {
+      console.error("User not found for clerkId:", userId);
+      throw new Error("User not found. Please refresh the page and try again.");
+    }
+
+    // Verify doctor exists
+    const doctor = await prisma.doctor.findUnique({ where: { id: input.doctorId } });
+    if (!doctor) {
+      console.error("Doctor not found:", input.doctorId);
+      throw new Error("Selected doctor not found. Please select another doctor.");
+    }
+
+    // Parse date - ensure it's valid
+    const appointmentDate = new Date(input.date);
+    if (isNaN(appointmentDate.getTime())) {
+      console.error("Invalid date format:", input.date);
+      throw new Error("Invalid appointment date. Please select a valid date.");
+    }
 
     const appointment = await prisma.appointment.create({
       data: {
         userId: user.id,
         doctorId: input.doctorId,
-        date: new Date(input.date),
+        date: appointmentDate,
         time: input.time,
         reason: input.reason || "General consultation",
         status: "CONFIRMED",
@@ -156,9 +221,23 @@ export async function bookAppointment(input: BookAppointmentInput) {
       },
     });
 
+    await sendAppointmentConfirmationEmail({
+      userEmail: appointment.user.email,
+      doctorName: appointment.doctor.name,
+      appointmentDate: appointmentDate.toISOString().split("T")[0],
+      appointmentTime: appointment.time,
+      appointmentType: appointment.reason ?? undefined,
+      duration: undefined,
+      price: undefined,
+    });
+
     return transformAppointment(appointment);
   } catch (error) {
     console.error("Error booking appointment:", error);
+    // Re-throw the error message if it's already descriptive, otherwise use generic
+    if (error instanceof Error && error.message.includes("not found")) {
+      throw error;
+    }
     throw new Error("Failed to book appointment. Please try again later.");
   }
 }

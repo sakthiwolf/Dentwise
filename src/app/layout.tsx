@@ -5,6 +5,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import UserSync from "@/components/UserSync";
 import TanStackProvider from "@/components/providers/TanStackProvider";
 import { Toaster } from "sonner";
+import Script from "next/script";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -41,9 +42,9 @@ export default function RootLayout({
         }}
       >
         <html lang="en">
-          <body className={`${geistSans.variable} ${geistMono.variable} antialiased dark`}>
-            {/* this is done in the home page component */}
-            {/* <UserSync /> */}
+          <body className={`${geistSans.variable} ${geistMono.variable} antialiased dark`} suppressHydrationWarning>
+            <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="beforeInteractive" />
+            <UserSync />
             <Toaster />
             {children}
           </body>

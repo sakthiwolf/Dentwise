@@ -1,29 +1,41 @@
-import Navbar from "@/components/Navbar";
-import FeatureCards from "@/components/voice/FeatureCards";
-import ProPlanRequired from "@/components/voice/ProPlanRequired";
-import VapiWidget from "@/components/voice/VapiWidget";
-import WelcomeSection from "@/components/voice/WelcomeSection";
-import { auth } from "@clerk/nextjs/server";
+import VoicePageClient from "@/components/voice/VoicePageClient";
+import { auth, currentUser } from "@clerk/nextjs/server";
+import { prisma } from "@/lib/prisma";
 
 async function VoicePage() {
-  const { has } = await auth();
+  try {
+    const user = await currentUser();
+    const { has } = await auth();
 
-  const hasProPlan = has({ plan: "ai_basic" }) || has({ plan: "ai_pro" });
+    // First check: Clerk permissions
+    let hasProPlan = has({ plan: "ai_basic" }) || has({ plan: "ai_pro" });
+    console.log('Clerk permission check result:', hasProPlan);
 
-  if (!hasProPlan) return <ProPlanRequired />;
+    // Second check: Database (source of truth)
+    if (!hasProPlan && user) {
+      console.log('Checking database for plan...');
+      try {
+        const dbUser = await prisma.user.findUnique({
+          where: { clerkId: user.id },
+          select: { plan: true },
+        });
 
-  return (
-    <div className="min-h-screen bg-background">
-      <Navbar />
+        if (dbUser) {
+          console.log('User plan in database:', dbUser.plan);
+          hasProPlan = dbUser.plan === 'AI_BASIC' || dbUser.plan === 'AI_PRO';
+        }
+      } catch (dbError) {
+        console.error('Database check failed:', dbError);
+      }
+    }
 
-      <div className="max-w-7xl mx-auto px-6 py-8 pt-24">
-        <WelcomeSection />
-        <FeatureCards />
-      </div>
-
-      <VapiWidget />
-    </div>
-  );
+    console.log('Final plan status:', hasProPlan);
+    return <VoicePageClient initialHasProPlan={hasProPlan} />;
+  } catch (error) {
+    console.error('VoicePage error:', error);
+    // On error, default to false for safety
+    return <VoicePageClient initialHasProPlan={false} />;
+  }
 }
 
 export default VoicePage;

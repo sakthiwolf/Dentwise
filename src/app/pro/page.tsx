@@ -1,6 +1,6 @@
 import Navbar from "@/components/Navbar";
-import { PricingTable } from "@clerk/nextjs";
-import { auth, currentUser } from "@clerk/nextjs/server";
+import PricingSection from "@/components/landing/PricingSection";
+import { currentUser } from "@clerk/nextjs/server";
 import { CrownIcon } from "lucide-react";
 import { redirect } from "next/navigation";
 
@@ -40,17 +40,7 @@ async function ProPage() {
         </div>
 
         {/* PRICING SECTION */}
-        <div className="space-y-8">
-          <div className="text-center space-y-4">
-            <h2 className="text-3xl font-bold">Choose Your Plan</h2>
-            <p className="text-muted-foreground max-w-2xl mx-auto">
-              Select the perfect plan for your dental care needs. All plans include secure access
-              and bank-level encryption.
-            </p>
-          </div>
-
-          <PricingTable />
-        </div>
+        <PricingSection />
       </div>
     </>
   );

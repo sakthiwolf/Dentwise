@@ -21,6 +21,7 @@ model User {
   firstName String?
   lastName  String?
   phone     String?
+  plan      UserPlan @default(FREE)
   createdAt DateTime @default(now()) // member since sep 2025
   updatedAt DateTime @updatedAt
 
@@ -81,4 +82,10 @@ enum Gender {
 enum AppointmentStatus {
  CONFIRMED
  COMPLETED
+}
+
+enum UserPlan {
+  FREE
+  AI_BASIC
+  AI_PRO
 }

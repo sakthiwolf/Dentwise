@@ -1,8 +1,133 @@
+'use client';
+
 import { Button } from "@/components/ui/button";
 import { SignUpButton } from "@clerk/nextjs";
 import { CheckCircleIcon } from "lucide-react";
+import { useState, useEffect } from "react";
+import { toast } from "sonner";
+
+declare global {
+  interface Window {
+    Razorpay: any;
+  }
+}
 
 function PricingSection() {
+  const [loading, setLoading] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Check if Razorpay is loaded
+    const checkRazorpay = () => {
+      if (window.Razorpay) {
+        console.log('Razorpay SDK loaded successfully');
+      } else {
+        console.log('Razorpay SDK not loaded yet, retrying...');
+        setTimeout(checkRazorpay, 1000);
+      }
+    };
+    checkRazorpay();
+  }, []);
+
+  const handlePayment = async (plan: 'ai-basic' | 'ai-pro') => {
+    console.log('Payment button clicked for plan:', plan);
+    setLoading(plan);
+
+    try {
+      // Wait for Razorpay to load
+      let attempts = 0;
+      while (!window.Razorpay && attempts < 50) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        attempts++;
+      }
+
+      if (!window.Razorpay) {
+        throw new Error('Razorpay SDK failed to load');
+      }
+
+      console.log('Making API call...');
+      const response = await fetch('/api/create-payment-order', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ plan }),
+      });
+
+      console.log('API response status:', response.status);
+      if (!response.ok) {
+        throw new Error('Failed to create payment order');
+      }
+
+      const data = await response.json();
+      console.log('API response data:', data);
+      const { orderId, amount, currency, key } = data;
+
+      const options = {
+        key,
+        amount,
+        currency,
+        order_id: orderId,
+        name: 'DentWise',
+        description: `Payment for ${plan === 'ai-basic' ? 'AI Basic' : 'AI Pro'} Plan`,
+        handler: async function (response: any) {
+          // Payment successful
+          console.log('Payment successful:', response);
+
+          try {
+            // Update user's subscription
+            const updateResponse = await fetch('/api/update-subscription', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ plan: plan === 'ai-basic' ? 'AI_BASIC' : 'AI_PRO' }),
+            });
+
+            const updateData = await updateResponse.json();
+
+            if (updateResponse.ok) {
+              toast.success('Payment successful! Your subscription has been activated.');
+              // Redirect to voice page after successful subscription update
+              setTimeout(() => {
+                window.location.href = '/voice?refresh=true';
+              }, 2000);
+            } else {
+              console.error('Subscription update failed:', updateData);
+              toast.error(`Payment successful but subscription update failed: ${updateData.details || updateData.error || 'Unknown error'}. Please contact support or try refreshing the page.`);
+              // Still redirect but without refresh flag
+              setTimeout(() => {
+                window.location.href = '/voice';
+              }, 3000);
+            }
+          } catch (error) {
+            console.error('Subscription update failed:', error);
+            toast.error('Payment successful but subscription update failed. Please contact support.');
+            // Still redirect to voice page
+            setTimeout(() => {
+              window.location.href = '/voice';
+            }, 3000);
+          }
+        },
+        prefill: {
+          name: '',
+          email: '',
+          contact: '',
+        },
+        theme: {
+          color: '#3b82f6', // primary color
+        },
+      };
+
+      console.log('Opening Razorpay checkout...');
+      const rzp = new window.Razorpay(options);
+      rzp.open();
+    } catch (error) {
+      console.error('Payment failed:', error);
+      toast.error(`Payment failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    } finally {
+      setLoading(null);
+    }
+  };
   return (
     <section className="relative py-32 px-6 overflow-hidden bg-gradient-to-b from-background via-muted/3 to-background">
       {/* Grid Background Pattern */}
@@ -44,7 +169,7 @@ function PricingSection() {
                 <div className="space-y-3">
                   <h3 className="text-2xl font-bold">Free</h3>
                   <div className="flex items-end gap-1">
-                    <span className="text-4xl font-bold">$0</span>
+                    <span className="text-4xl font-bold">₹0</span>
                     <span className="text-muted-foreground mb-1">/month</span>
                   </div>
                   <p className="text-muted-foreground">Essential dental appointment booking</p>
@@ -92,15 +217,22 @@ function PricingSection() {
                   <h3 className="text-2xl font-bold">AI Basic</h3>
                   <div className="flex items-end gap-1">
                     <span className="text-4xl font-bold bg-gradient-to-r from-primary to-primary/80 bg-clip-text text-transparent">
-                      $9
+                      ₹9
                     </span>
                     <span className="text-muted-foreground mb-1">/month</span>
                   </div>
                   <p className="text-muted-foreground">AI consultations + appointment booking</p>
                 </div>
 
-                <Button className="w-full py-3 bg-gradient-to-r from-primary to-primary/90 hover:from-primary/95 hover:to-primary/85 text-primary-foreground rounded-xl font-semibold shadow-lg hover:shadow-xl transition-all duration-300">
-                  Start AI Basic
+                <Button
+                  onClick={() => {
+                    console.log('Button clicked!');
+                    handlePayment('ai-basic');
+                  }}
+                  disabled={loading === 'ai-basic'}
+                  className="w-full py-3 bg-gradient-to-r from-primary to-primary/90 hover:from-primary/95 hover:to-primary/85 text-primary-foreground rounded-xl font-semibold shadow-lg hover:shadow-xl transition-all duration-300"
+                >
+                  {loading === 'ai-basic' ? 'Processing...' : 'Start AI Basic'}
                 </Button>
 
                 <div className="space-y-4">
@@ -140,17 +272,19 @@ function PricingSection() {
                 <div className="space-y-3">
                   <h3 className="text-2xl font-bold">AI Pro</h3>
                   <div className="flex items-end gap-1">
-                    <span className="text-4xl font-bold">$19</span>
+                    <span className="text-4xl font-bold">₹19</span>
                     <span className="text-muted-foreground mb-1">/month</span>
                   </div>
                   <p className="text-muted-foreground">Unlimited AI consultations</p>
                 </div>
 
                 <Button
+                  onClick={() => handlePayment('ai-pro')}
+                  disabled={loading === 'ai-pro'}
                   variant="outline"
                   className="w-full py-3 border-2 border-primary/20 hover:border-primary/40 hover:bg-primary/5 rounded-xl font-semibold transition-all duration-300"
                 >
-                  Upgrade to AI Pro
+                  {loading === 'ai-pro' ? 'Processing...' : 'Upgrade to AI Pro'}
                 </Button>
 
                 <div className="space-y-4">

@@ -54,29 +54,11 @@ function AppointmentsPage() {
           // store the appointment details to show in the modal
           setBookedAppointment(appointment);
 
-          try {
-            const emailResponse = await fetch("/api/send-appointment-email", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                userEmail: appointment.patientEmail,
-                doctorName: appointment.doctorName,
-                appointmentDate: format(new Date(appointment.date), "EEEE, MMMM d, yyyy"),
-                appointmentTime: appointment.time,
-                appointmentType: appointmentType?.name,
-                duration: appointmentType?.duration,
-                price: appointmentType?.price,
-              }),
-            });
+          // send email asynchronously (non-blocking)
+          // we don't await this so it doesn't delay the success feedback
+          // Confirmation email is sent from the server action after booking completes.
 
-            if (!emailResponse.ok) console.error("Failed to send confirmation email");
-          } catch (error) {
-            console.error("Error sending confirmation email:", error);
-          }
-
-          // show the success modal
+          // show the success modal immediately
           setShowConfirmationModal(true);
 
           // reset form
